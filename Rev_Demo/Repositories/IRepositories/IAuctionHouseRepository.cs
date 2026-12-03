@@ -7,6 +7,6 @@ public interface IAuctionHouseRepository
 {
 
 
-    Task<List<LcuFieldRuleDto>?> GetLcuFieldRulesByNameAsync(string name, string ruleType = "Map");
+    Task<List<LcuRuleGroupResponseDto>> GetLcuFieldRulesByNameAsync(string name, string ruleType = "Map");
 
 }

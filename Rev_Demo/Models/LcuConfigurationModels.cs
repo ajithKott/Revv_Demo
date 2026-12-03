@@ -1,4 +1,5 @@
 ﻿using MongoDB.Bson.Serialization.Attributes;
+using System.Text.Json.Serialization;
 
 namespace Rev_Demo.Models;
 
@@ -15,6 +16,7 @@ public class LcuConfiguration
     public List<SchemaDefinition> Schema { get; set; } = new();
 
     [BsonElement("FieldRules")]
+    [JsonIgnore]
     public List<RuleGroup> FieldRules { get; set; } = new();
 
     [BsonElement("ResponseRules")]

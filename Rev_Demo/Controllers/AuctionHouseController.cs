@@ -19,54 +19,25 @@ namespace Rev_Demo.Controllers
             _auctionHouseService = auctionHouseService;
         }
 
-        
-        
-        /// <summary>
-        /// GET: api/auctionhouse
-        /// Returns all Auction Houses (summary metadata) for frontend dropdown selectors.
-        /// </summary>
-        [HttpGet]
-        public async Task<ActionResult<List<LcuConfigurationResponseDto>>> GetAll()
-        {
-            Serilog.Log.Information("Get All starts .");
-            var results = await _auctionHouseService.GetAllAuctionHousesAsync();
-            return Ok(results);
-        }
 
         /// <summary>
-        /// GET: api/auctionhouse/{id}/lcu-configuration
-        /// Example: GET /api/auctionhouse/66e279a8f54c9dfde8a3930f/lcu-configuration
-        /// </summary>
-        [HttpGet("{id}/lcu-configuration")]
-        public async Task<ActionResult<LcuConfigurationResponseDto>> GetLcuConfigurationById(string id)
-        {
-            var result = await _auctionHouseService.GetLcuConfigurationByIdAsync(id);
-
-            if (result is null)
-                return NotFound(new { message = $"Auction house with ID '{id}' was not found." });
-
-            if (result.LcuConfiguration is null)
-                return NotFound(new { message = $"LCUConfiguration is not configured for '{result.Name}'." });
-
-            return Ok(result);
-        }
-
-        /// <summary>
-        /// GET: api/auctionhouse/by-name/{name}/lcu-configuration
-        /// Example: GET /api/auctionhouse/by-name/IAA/lcu-configuration
+        /// GET: api/auctionhouse/by-name/{name}/lcu-configuration?ruleType=Map
+        /// Returns ONLY the flattened list of field rules for the specified ruleType (defaults to "Map").
         /// </summary>
         [HttpGet("by-name/{name}/lcu-configuration")]
-        public async Task<ActionResult<LcuConfigurationResponseDto>> GetLcuConfigurationByName(string name)
+        public async Task<ActionResult<List<LcuFieldRuleDto>>> GetLcuConfigurationByName(
+            string name,
+            [FromQuery] string ruleType = "Map")
         {
-            var result = await _auctionHouseService.GetLcuConfigurationByNameAsync(name);
+            var result = await _auctionHouseService.GetLcuFieldRulesByNameAsync(name, ruleType);
 
-            if (result is null)
-                return NotFound(new { message = $"Auction house '{name}' was not found." });
-
-            if (result.LcuConfiguration is null)
-                return NotFound(new { message = $"LCUConfiguration is not configured for '{result.Name}'." });
+            if (result is null || result.Count == 0)
+                return NotFound(new { message = $"No '{ruleType}' rules found for Auction House '{name}'." });
 
             return Ok(result);
         }
+
+
+        
     }
 }

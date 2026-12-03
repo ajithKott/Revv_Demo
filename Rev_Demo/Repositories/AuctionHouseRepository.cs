@@ -1,6 +1,7 @@
 ﻿using Microsoft.Extensions.Options;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using Rev_Demo.DTOs;
 using Rev_Demo.Models;
 
 namespace Rev_Demo.Repositories;
@@ -10,78 +11,64 @@ namespace Rev_Demo.Repositories;
 /// </summary>
 public class AuctionHouseRepository : IAuctionHouseRepository
 {
-    private readonly IMongoCollection<AuctionHouseDocument> _collection;
-
+    //private readonly IMongoCollection<AuctionHouseDocument> _collection;
+    private readonly IMongoCollection<BsonDocument> _bsonCollection;
     public AuctionHouseRepository(IOptions<MongoDbSettings> settings)
     {
         var client = new MongoClient(settings.Value.ConnectionString);
         var database = client.GetDatabase(settings.Value.DatabaseName);
-        _collection = database.GetCollection<AuctionHouseDocument>(
+        _bsonCollection = database.GetCollection<BsonDocument>(
             settings.Value.AuctionHouseCollectionName);
     }
 
-    /// <summary>
-    /// Fetches only header fields and LCUConfiguration by MongoDB _id using server-side projection.
-    /// </summary>
-    public async Task<AuctionHouseDocument?> GetLcuConfigurationByIdAsync(string id)
-    {
-        if (!ObjectId.TryParse(id, out _))
-            return null;
-
-        var filter = Builders<AuctionHouseDocument>.Filter.Eq(x => x.Id, id);
-
-        var projection = Builders<AuctionHouseDocument>.Projection
-            .Include(x => x.Id)
-            .Include(x => x.Name)
-            .Include(x => x.LogoFileName)
-            .Include(x => x.Category)
-            .Include(x => x.IsActive)
-            .Include(x => x.LcuConfiguration);
-
-        return await _collection
-            .Find(filter)
-            .Project<AuctionHouseDocument>(projection)
-            .FirstOrDefaultAsync();
-    }
 
     /// <summary>
-    /// Fetches only header fields and LCUConfiguration by Name (case-insensitive).
+    /// Uses MongoDB Aggregation to extract ONLY the matching FieldRules (e.g., Type == "Map")
+    /// for a given Auction House Name, returning a clean flat list without loading the rest of the document.
     /// </summary>
-    public async Task<AuctionHouseDocument?> GetLcuConfigurationByNameAsync(string name)
+    public async Task<List<LcuFieldRuleDto>?> GetLcuFieldRulesByNameAsync(string name, string ruleType = "Map")
     {
-        var filter = Builders<AuctionHouseDocument>.Filter.Regex(
-            x => x.Name,
-            new BsonRegularExpression($"^{System.Text.RegularExpressions.Regex.Escape(name)}$", "i"));
+        var pipeline = new List<BsonDocument>
+        {
+            // 1. Match the Auction House by Name (case-insensitive)
+            new BsonDocument("$match", new BsonDocument("Name",
+                new BsonRegularExpression($"^{System.Text.RegularExpressions.Regex.Escape(name)}$", "i"))),
 
-        var projection = Builders<AuctionHouseDocument>.Projection
-            .Include(x => x.Id)
-            .Include(x => x.Name)
-            .Include(x => x.LogoFileName)
-            .Include(x => x.Category)
-            .Include(x => x.IsActive)
-            .Include(x => x.LcuConfiguration);
+            // 2. Unwind the LCUConfiguration.FieldRules array (Map, ConditionalMap, etc.)
+            new BsonDocument("$unwind", "$LCUConfiguration.FieldRules")
+        };
 
-        return await _collection
-            .Find(filter)
-            .Project<AuctionHouseDocument>(projection)
-            .FirstOrDefaultAsync();
-    }
+        // 3. Filter to only the requested ruleType (e.g., "Map") unless "ALL" is passed
+        if (!string.IsNullOrWhiteSpace(ruleType) &&
+            !ruleType.Equals("ALL", StringComparison.OrdinalIgnoreCase))
+        {
+            pipeline.Add(new BsonDocument("$match", new BsonDocument("LCUConfiguration.FieldRules.Type",
+                new BsonRegularExpression($"^{System.Text.RegularExpressions.Regex.Escape(ruleType)}$", "i"))));
+        }
 
-    /// <summary>
-    /// Returns lightweight Auction House records (excluding heavy rule arrays) for dropdown lists.
-    /// </summary>
-    public async Task<List<AuctionHouseDocument>> GetAllAuctionHousesSummaryAsync()
-    {
-        var projection = Builders<AuctionHouseDocument>.Projection
-            .Include(x => x.Id)
-            .Include(x => x.Name)
-            .Include(x => x.LogoFileName)
-            .Include(x => x.Category)
-            .Include(x => x.IsActive);
+        // 4. Unwind the nested Fields array inside the matched rule group
+        pipeline.Add(new BsonDocument("$unwind", "$LCUConfiguration.FieldRules.Fields"));
 
-        return await _collection
-            .Find(_ => true)
-            .Project<AuctionHouseDocument>(projection)
+        // 5. Project each field into a clean flat shape matching LcuFieldRuleDto
+        pipeline.Add(new BsonDocument("$project", new BsonDocument
+        {
+            { "_id", 0 },
+            { "RuleType", "$LCUConfiguration.FieldRules.Type" },
+            { "Handler", "$LCUConfiguration.FieldRules.Handler" },
+            { "Source", "$LCUConfiguration.FieldRules.Fields.Source" },
+            { "Target", "$LCUConfiguration.FieldRules.Fields.Target" },
+            { "Transform", "$LCUConfiguration.FieldRules.Fields.Transform" },
+            { "Default", "$LCUConfiguration.FieldRules.Fields.Default" },
+            { "Cases", "$LCUConfiguration.FieldRules.Fields.Cases" },
+            { "Lookup", "$LCUConfiguration.FieldRules.Fields.Lookup" },
+            { "Select", "$LCUConfiguration.FieldRules.Fields.Select" },
+            { "Mapping", "$LCUConfiguration.FieldRules.Fields.Mapping" }
+        }));
+
+        return await _bsonCollection
+            .Aggregate<LcuFieldRuleDto>(pipeline)
             .ToListAsync();
     }
+
+  
 }

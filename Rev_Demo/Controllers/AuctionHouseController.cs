@@ -22,10 +22,10 @@ namespace Rev_Demo.Controllers
 
         /// <summary>
         /// GET: api/auctionhouse/by-name/{name}/lcu-configuration?ruleType=Map
-        /// Returns ONLY the flattened list of field rules for the specified ruleType (defaults to "Map").
+        /// Returns the rule group(s) with "type" once at the top followed by the "fields" array.
         /// </summary>
         [HttpGet("by-name/{name}/lcu-configuration")]
-        public async Task<ActionResult<List<LcuFieldRuleDto>>> GetLcuConfigurationByName(
+        public async Task<ActionResult<List<LcuRuleGroupResponseDto>>> GetLcuConfigurationByName(
             string name,
             [FromQuery] string ruleType = "Map")
         {
@@ -38,6 +38,5 @@ namespace Rev_Demo.Controllers
         }
 
 
-        
     }
 }

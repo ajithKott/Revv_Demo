@@ -22,23 +22,26 @@ public class AuctionHouseRepository : IAuctionHouseRepository
     }
 
 
+
+
+
     /// <summary>
-    /// Uses MongoDB Aggregation to extract ONLY the matching FieldRules (e.g., Type == "Map")
-    /// for a given Auction House Name, returning a clean flat list without loading the rest of the document.
+    /// Extracts matching LCUConfiguration.FieldRules group(s) with Type at the top level
+    /// and the corresponding Fields array underneath.
     /// </summary>
-    public async Task<List<LcuFieldRuleDto>?> GetLcuFieldRulesByNameAsync(string name, string ruleType = "Map")
+    public async Task<List<LcuRuleGroupResponseDto>> GetLcuFieldRulesByNameAsync(string name, string ruleType = "Map")
     {
         var pipeline = new List<BsonDocument>
         {
-            // 1. Match the Auction House by Name (case-insensitive)
+            // 1. Match Auction House by Name (case-insensitive)
             new BsonDocument("$match", new BsonDocument("Name",
                 new BsonRegularExpression($"^{System.Text.RegularExpressions.Regex.Escape(name)}$", "i"))),
 
-            // 2. Unwind the LCUConfiguration.FieldRules array (Map, ConditionalMap, etc.)
+            // 2. Unwind the FieldRules array (Map, ConditionalMap, etc.)
             new BsonDocument("$unwind", "$LCUConfiguration.FieldRules")
         };
 
-        // 3. Filter to only the requested ruleType (e.g., "Map") unless "ALL" is passed
+        // 3. Filter to the requested ruleType (default: "Map") unless "ALL" is requested
         if (!string.IsNullOrWhiteSpace(ruleType) &&
             !ruleType.Equals("ALL", StringComparison.OrdinalIgnoreCase))
         {
@@ -46,29 +49,20 @@ public class AuctionHouseRepository : IAuctionHouseRepository
                 new BsonRegularExpression($"^{System.Text.RegularExpressions.Regex.Escape(ruleType)}$", "i"))));
         }
 
-        // 4. Unwind the nested Fields array inside the matched rule group
-        pipeline.Add(new BsonDocument("$unwind", "$LCUConfiguration.FieldRules.Fields"));
-
-        // 5. Project each field into a clean flat shape matching LcuFieldRuleDto
+        // 4. Project Type once at the group level and keep Fields as an array
         pipeline.Add(new BsonDocument("$project", new BsonDocument
         {
             { "_id", 0 },
-            { "RuleType", "$LCUConfiguration.FieldRules.Type" },
+            { "Type", "$LCUConfiguration.FieldRules.Type" },
             { "Handler", "$LCUConfiguration.FieldRules.Handler" },
-            { "Source", "$LCUConfiguration.FieldRules.Fields.Source" },
-            { "Target", "$LCUConfiguration.FieldRules.Fields.Target" },
-            { "Transform", "$LCUConfiguration.FieldRules.Fields.Transform" },
-            { "Default", "$LCUConfiguration.FieldRules.Fields.Default" },
-            { "Cases", "$LCUConfiguration.FieldRules.Fields.Cases" },
-            { "Lookup", "$LCUConfiguration.FieldRules.Fields.Lookup" },
-            { "Select", "$LCUConfiguration.FieldRules.Fields.Select" },
-            { "Mapping", "$LCUConfiguration.FieldRules.Fields.Mapping" }
+            { "Fields", "$LCUConfiguration.FieldRules.Fields" }
         }));
 
         return await _bsonCollection
-            .Aggregate<LcuFieldRuleDto>(pipeline)
+            .Aggregate<LcuRuleGroupResponseDto>(pipeline)
             .ToListAsync();
     }
 
-  
+
+    
 }

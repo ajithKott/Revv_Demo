@@ -13,10 +13,13 @@ public class AuctionHouseService : IAuctionHouseService
         _auctionHouseRepository = auctionHouseRepository;
     }
 
-    public async Task<List<LcuFieldRuleDto>?> GetLcuFieldRulesByNameAsync(string name, string ruleType = "Map")
+
+    public async Task<List<LcuRuleGroupResponseDto>> GetLcuFieldRulesByNameAsync(string name, string ruleType = "Map")
     {
         return await _auctionHouseRepository.GetLcuFieldRulesByNameAsync(name, ruleType);
     }
+
+    
 }
 
 

@@ -37,8 +37,9 @@
 //}
 
 
-using System.Text.Json.Serialization;
 using Rev_Demo.Models;
+using Rev_Demo.Request;
+using System.Text.Json.Serialization;
 
 namespace Rev_Demo.DTOs;
 
@@ -51,7 +52,7 @@ public class LcuFieldRuleDto
     public string? Target { get; set; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public List<string>? Transform { get; set; }
+    public List<TransformDto>? Transform { get; set; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Default { get; set; }

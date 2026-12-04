@@ -34,14 +34,14 @@ public class AuctionHouseRepository : IAuctionHouseRepository
     public async Task<List<LcuRuleGroupResponseDto>> GetLcuFieldRulesByNameAsync(string name, string ruleType = "Map")
     {
         var pipeline = new List<BsonDocument>
-        {
-            // 1. Match Auction House by Name (case-insensitive)
-            new BsonDocument("$match", new BsonDocument("Name",
-                new BsonRegularExpression($"^{System.Text.RegularExpressions.Regex.Escape(name)}$", "i"))),
+    {
+        // 1. Match Auction House by Name (case-insensitive)
+        new BsonDocument("$match", new BsonDocument("Name",
+            new BsonRegularExpression($"^{System.Text.RegularExpressions.Regex.Escape(name)}$", "i"))),
 
-            // 2. Unwind the FieldRules array (Map, ConditionalMap, etc.)
-            new BsonDocument("$unwind", "$LCUConfiguration.FieldRules")
-        };
+        // 2. Unwind the FieldRules array (Map, ConditionalMap, etc.)
+        new BsonDocument("$unwind", "$LCUConfiguration.FieldRules")
+    };
 
         // 3. Filter to the requested ruleType (default: "Map") unless "ALL" is requested
         if (!string.IsNullOrWhiteSpace(ruleType) &&
@@ -51,14 +51,59 @@ public class AuctionHouseRepository : IAuctionHouseRepository
                 new BsonRegularExpression($"^{System.Text.RegularExpressions.Regex.Escape(ruleType)}$", "i"))));
         }
 
-        // 4. Project Type once at the group level and keep Fields as an array
-        pipeline.Add(new BsonDocument("$project", new BsonDocument
-        {
-            { "_id", 0 },
-            { "Type", "$LCUConfiguration.FieldRules.Type" },
-            { "Handler", "$LCUConfiguration.FieldRules.Handler" },
-            { "Fields", "$LCUConfiguration.FieldRules.Fields" }
-        }));
+        // 4. Project Type once at the group level and transform string[] into [{ From, To }]
+        pipeline.Add(BsonDocument.Parse("""
+    {
+      "$project": {
+        "_id": 0,
+        "Type": "$LCUConfiguration.FieldRules.Type",
+        "Handler": "$LCUConfiguration.FieldRules.Handler",
+        "Fields": {
+          "$map": {
+            "input": "$LCUConfiguration.FieldRules.Fields",
+            "as": "f",
+            "in": {
+              "Source": "$$f.Source",
+              "Target": "$$f.Target",
+              "Default": "$$f.Default",
+              "Transform": {
+                "$let": {
+                  "vars": {
+                    "transform": "$$f.Transform",
+                    "first": { "$arrayElemAt": [ { "$ifNull": [ "$$f.Transform", [] ] }, 0 ] }
+                  },
+                  "in": {
+                    "$cond": [
+                      { "$isArray": "$$transform" },
+                      {
+                        "$cond": [
+                          { "$eq": [ { "$type": "$$first" }, "object" ] },
+                          "$$transform",
+                          {
+                            "$cond": [
+                              { "$gt": [ { "$size": "$$transform" }, 0 ] },
+                              [
+                                {
+                                  "From": { "$ifNull": [ { "$arrayElemAt": [ "$$transform", 0 ] }, "" ] },
+                                  "To": { "$ifNull": [ { "$arrayElemAt": [ "$$transform", 1 ] }, "" ] }
+                                }
+                              ],
+                              []
+                            ]
+                          }
+                        ]
+                      },
+                      null
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    """));
 
         return await _bsonCollection
             .Aggregate<LcuRuleGroupResponseDto>(pipeline)

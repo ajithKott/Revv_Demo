@@ -1,11 +1,16 @@
 ﻿using Rev_Demo.DTOs;
+using Rev_Demo.Request;
 
 namespace Rev_Demo.Services.IServices
 {
     public interface IAuctionHouseService
     {
-        
+
 
         Task<List<LcuRuleGroupResponseDto>> GetLcuFieldRulesByNameAsync(string name, string ruleType = "Map");
+
+        Task<bool> AddOrUpdateLcuFieldRulesAsync(string name,string ruleType,List<LcuFieldRuleUpdateDto> fields);
+
+        Task<bool> DeleteLcuFieldRuleAsync(string name,string ruleType,string source);
     }
 }

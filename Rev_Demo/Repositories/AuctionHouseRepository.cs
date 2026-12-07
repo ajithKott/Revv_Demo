@@ -4,6 +4,7 @@ using MongoDB.Driver;
 using Rev_Demo.DTOs;
 using Rev_Demo.Models;
 using Rev_Demo.Request;
+using Revv_Demo.Data;
 using System.Text.RegularExpressions;
 
 namespace Rev_Demo.Repositories;
@@ -15,7 +16,7 @@ public class AuctionHouseRepository : IAuctionHouseRepository
 {
     //private readonly IMongoCollection<AuctionHouseDocument> _collection;
     private readonly IMongoCollection<BsonDocument> _bsonCollection;
-    public AuctionHouseRepository(IOptions<MongoDbSettings> settings)
+    public AuctionHouseRepository(IOptions<Models.MongoDbSettings> settings)
     {
         var client = new MongoClient(settings.Value.ConnectionString);
         var database = client.GetDatabase(settings.Value.DatabaseName);
@@ -376,5 +377,87 @@ public class AuctionHouseRepository : IAuctionHouseRepository
         );
 
         return result.MatchedCount > 0;
+    }
+
+
+    public async Task<List<string>> GetAuctionHouseNamesAsync()
+    {
+        var pipeline = new List<BsonDocument>
+    {
+        // 1. Match documents where Name exists and is not empty
+        new BsonDocument("$match",
+            new BsonDocument("$and", new BsonArray
+            {
+                new BsonDocument("Name",
+                    new BsonDocument("$exists", true)),
+
+                new BsonDocument("Name",
+                    new BsonDocument("$ne", ""))
+            })
+        ),
+
+        // 2. Get unique Auction House names
+        new BsonDocument("$group", new BsonDocument
+        {
+            { "_id", "$Name" }
+        }),
+
+        // 3. Sort alphabetically
+        new BsonDocument("$sort", new BsonDocument("_id", 1))
+    };
+
+        var result = await _bsonCollection
+            .Aggregate<BsonDocument>(pipeline)
+            .ToListAsync();
+
+        return result
+            .Where(x => x["_id"].BsonType == BsonType.String)
+            .Select(x => x["_id"].AsString)
+            .Where(x => !string.IsNullOrWhiteSpace(x))
+            .ToList();
+    }
+
+    public async Task<List<string>> GetLcuRuleTypesByNameAsync(string name)
+    {
+        var pipeline = new List<BsonDocument>
+    {
+        // 1. Match Auction House by Name
+        new BsonDocument("$match", new BsonDocument(
+            "Name",
+            new BsonRegularExpression(
+                $"^{System.Text.RegularExpressions.Regex.Escape(name.Trim())}$",
+                "i"
+            )
+        )),
+
+        // 2. Unwind FieldRules
+        new BsonDocument("$unwind", "$LCUConfiguration.FieldRules"),
+
+        // 3. Extract only Type
+        new BsonDocument("$project", new BsonDocument
+        {
+            { "_id", 0 },
+            { "Type", "$LCUConfiguration.FieldRules.Type" }
+        }),
+
+        // 4. Group unique Types
+        new BsonDocument("$group", new BsonDocument
+        {
+            { "_id", "$Type" }
+        }),
+
+        // 5. Sort alphabetically
+        new BsonDocument("$sort", new BsonDocument("_id", 1))
+    };
+
+        var result = await _bsonCollection
+            .Aggregate<BsonDocument>(pipeline)
+            .ToListAsync();
+
+        return result
+            .Where(x => x["_id"].BsonType == BsonType.String)
+            .Select(x => x["_id"].AsString)
+            .Where(x => !string.IsNullOrWhiteSpace(x))
+            .ToList();
     }
 }

@@ -12,5 +12,8 @@ namespace Rev_Demo.Services.IServices
         Task<bool> AddOrUpdateLcuFieldRulesAsync(string name,string ruleType,List<LcuFieldRuleUpdateDto> fields);
 
         Task<bool> DeleteLcuFieldRuleAsync(string name,string ruleType,string source);
+        Task<List<string>> GetAuctionHouseNamesAsync();
+
+        Task<List<string>> GetLcuRuleTypesByNameAsync(string name);
     }
 }

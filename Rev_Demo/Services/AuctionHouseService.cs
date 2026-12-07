@@ -30,6 +30,16 @@ public class AuctionHouseService : IAuctionHouseService
     {
         return await _auctionHouseRepository.DeleteLcuFieldRuleAsync(name, ruleType, source);
     }
+
+    public async Task<List<string>> GetAuctionHouseNamesAsync()
+    {
+        return await _auctionHouseRepository.GetAuctionHouseNamesAsync();
+    }
+
+    public async Task<List<string>> GetLcuRuleTypesByNameAsync(string name)
+    {
+        return await _auctionHouseRepository.GetLcuRuleTypesByNameAsync(name);
+    }
 }
 
 

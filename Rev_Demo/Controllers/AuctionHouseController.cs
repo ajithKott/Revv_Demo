@@ -22,6 +22,43 @@ namespace Rev_Demo.Controllers
 
 
         /// <summary>
+        /// Gets all Auction House names.
+        /// </summary>
+        [HttpGet("names")]
+        public async Task<ActionResult<List<string>>> GetAuctionHouseNames()
+        {
+            var result = await _auctionHouseService.GetAuctionHouseNamesAsync();
+
+            if (result == null || result.Count == 0)
+                return NotFound(new { message = "No Auction Houses found." });
+
+            return Ok(result);
+        }
+
+
+        /// <summary>
+        /// Gets all available LCU Rule Types for a specific Auction House.
+        /// </summary>
+        [HttpGet("by-name/{name}/rule-types")]
+        public async Task<ActionResult<List<string>>> GetLcuRuleTypesByName(string name)
+        {
+            if (string.IsNullOrWhiteSpace(name))
+                return BadRequest(new { message = "Auction House name is required." });
+
+            var result = await _auctionHouseService.GetLcuRuleTypesByNameAsync(name);
+
+            if (result == null || result.Count == 0)
+                return NotFound(new
+                {
+                    message = $"No Rule Types found for Auction House '{name}'."
+                });
+
+            return Ok(result);
+        }
+
+
+
+        /// <summary>
         /// GET: api/auctionhouse/by-name/{name}/lcu-configuration?ruleType=Map
         /// Returns the rule group(s) with "type" once at the top followed by the "fields" array.
         /// </summary>

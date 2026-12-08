@@ -1,9 +1,17 @@
+using Rev_Demo.Logging;
 using Rev_Demo.Models;
 using Rev_Demo.Repositories;
 using Rev_Demo.Services;
 using Rev_Demo.Services.IServices;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// Configure built-in ILogger to write to Logs/*.txt
+var fileLoggerOptions = builder.Configuration
+    .GetSection("Logging:File")
+    .Get<FileLoggerOptions>() ?? new FileLoggerOptions();
+
+builder.Logging.AddProvider(new FileLoggerProvider(fileLoggerOptions));
 
 // 1. Bind MongoDbSettings from appsettings.json
 builder.Services.Configure<MongoDbSettings>(
@@ -36,6 +44,9 @@ builder.Services.AddOpenApi();
 //builder.Services.AddSwaggerGen();
 
 var app = builder.Build();
+
+// Log startup confirmation using built-in ILogger
+app.Logger.LogInformation("Rev_Demo API started. File logging enabled in '{FolderPath}'.", fileLoggerOptions.FolderPath);
 
 if (app.Environment.IsDevelopment())
 {

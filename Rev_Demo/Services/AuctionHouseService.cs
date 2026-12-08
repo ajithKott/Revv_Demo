@@ -8,38 +8,150 @@ namespace Rev_Demo.Services;
 public class AuctionHouseService : IAuctionHouseService
 {
     private readonly IAuctionHouseRepository _auctionHouseRepository;
+    private readonly ILogger<AuctionHouseService> _logger;
 
-    public AuctionHouseService(IAuctionHouseRepository auctionHouseRepository)
+    public AuctionHouseService(IAuctionHouseRepository auctionHouseRepository, ILogger<AuctionHouseService> logger)
     {
         _auctionHouseRepository = auctionHouseRepository;
+        _logger = logger;
+    }
+
+
+    public async Task<List<string>> GetAuctionHouseNamesAsync()
+    {
+        _logger.LogInformation("Starting GetAuctionHouseNamesAsync in service layer.");
+
+        try
+        {
+            var names = await _auctionHouseRepository.GetAuctionHouseNamesAsync();
+            if (names == null || names.Count == 0)
+            {
+                _logger.LogWarning("No Auction House names were found in the repository.");
+            }
+            else
+            {
+                _logger.LogInformation("Successfully retrieved {Count} Auction House names from the repository.", names.Count);
+            }
+            return names;
+
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex.Message, "An error occurred while fetching Auction House names from the repository.");
+            throw; // Rethrow the exception to be handled by the controller or higher-level middleware
+        }
+    }
+
+
+    public async Task<List<string>> GetLcuRuleTypesByNameAsync(string name)
+    {
+
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            throw new ArgumentException("Auction House name cannot be null or whitespace.", nameof(name));
+        }
+        _logger.LogDebug("Starting GetLcuRuleTypesByNameAsync in service layer for '{AuctionHouseName}'.", name);
+
+        try
+        {
+            var ruleTypes = await _auctionHouseRepository.GetLcuRuleTypesByNameAsync(name);
+            _logger.LogDebug("Service layer received {Count} LCU Rule Types for '{AuctionHouseName}'.",
+            ruleTypes?.Count ?? 0, name);
+
+            return ruleTypes;
+
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex.Message, "An error occurred while fetching LCU Rule Types for Auction House '{AuctionHouseName}'.", name);
+            throw; // Rethrow the exception to be handled by the controller or higher-level middleware
+        }
     }
 
 
     public async Task<List<LcuRuleGroupResponseDto>> GetLcuFieldRulesByNameAsync(string name, string ruleType = "Map")
     {
-        return await _auctionHouseRepository.GetLcuFieldRulesByNameAsync(name, ruleType);
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            throw new ArgumentException("Auction House name cannot be null or whitespace.", nameof(name));
+        }
+
+        _logger.LogDebug("Starting GetLcuFieldRulesByNameAsync in service layer for '{AuctionHouseName}' (RuleType: '{RuleType}').",
+        name, ruleType);
+
+
+        try
+        {
+            var ruleGroups = await _auctionHouseRepository.GetLcuFieldRulesByNameAsync(name, ruleType);
+
+            _logger.LogDebug("Service layer received {GroupCount} LCU rule group(s) for '{AuctionHouseName}' (RuleType: '{RuleType}').",
+                ruleGroups?.Count ?? 0, name, ruleType);
+
+            return ruleGroups;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex.Message,
+                "Error occurred in AuctionHouseService.GetLcuFieldRulesByNameAsync for '{AuctionHouseName}' (RuleType: '{RuleType}').",
+                name, ruleType);
+            throw;
+        }
     }
 
 
     public async Task<bool> AddOrUpdateLcuFieldRulesAsync(string name,string ruleType,List<LcuFieldRuleUpdateDto> fields)
     {
-        return await _auctionHouseRepository.AddOrUpdateLcuFieldRulesAsync(name, ruleType, fields);
+        _logger.LogDebug(
+            "Starting AddOrUpdateLcuFieldRulesAsync in service layer for '{AuctionHouseName}' (RuleType: '{RuleType}', FieldCount: {FieldCount}).",
+            name, ruleType, fields?.Count ?? 0);
+
+        try
+        {
+            var isUpdated = await _auctionHouseRepository.AddOrUpdateLcuFieldRulesAsync(name, ruleType, fields);
+
+            _logger.LogDebug(
+                "Service layer completed AddOrUpdateLcuFieldRulesAsync for '{AuctionHouseName}' (RuleType: '{RuleType}') with result: {Success}.",
+                name, ruleType, isUpdated);
+
+            return isUpdated;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex.Message,
+                "Error occurred in AuctionHouseService.AddOrUpdateLcuFieldRulesAsync for '{AuctionHouseName}' (RuleType: '{RuleType}').",
+                name, ruleType);
+            throw;
+        }
     }
 
     public async Task<bool> DeleteLcuFieldRuleAsync(string name,string ruleType,string source)
     {
-        return await _auctionHouseRepository.DeleteLcuFieldRuleAsync(name, ruleType, source);
+        _logger.LogDebug("Starting DeleteLcuFieldRuleAsync in service layer for '{AuctionHouseName}' (RuleType: '{RuleType}', Source: '{Source}').",
+        name, ruleType, source);
+
+        try
+        {
+            var isDeleted = await _auctionHouseRepository.DeleteLcuFieldRuleAsync(name, ruleType, source);
+
+            _logger.LogDebug(
+                "Service layer completed DeleteLcuFieldRuleAsync for '{AuctionHouseName}' (RuleType: '{RuleType}', Source: '{Source}') with result: {Success}.",
+                name, ruleType, source, isDeleted);
+
+            return isDeleted;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex.Message,
+                "Error occurred in AuctionHouseService.DeleteLcuFieldRuleAsync for '{AuctionHouseName}' (RuleType: '{RuleType}', Source: '{Source}').",
+                name, ruleType, source);
+            throw;
+        }
     }
 
-    public async Task<List<string>> GetAuctionHouseNamesAsync()
-    {
-        return await _auctionHouseRepository.GetAuctionHouseNamesAsync();
-    }
 
-    public async Task<List<string>> GetLcuRuleTypesByNameAsync(string name)
-    {
-        return await _auctionHouseRepository.GetLcuRuleTypesByNameAsync(name);
-    }
+    
+
+   
 }
 
 

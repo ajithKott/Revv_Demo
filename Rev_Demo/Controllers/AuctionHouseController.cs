@@ -3,6 +3,7 @@ using Rev_Demo.DTOs;
 using Rev_Demo.Request;
 using Rev_Demo.Services.IServices;
 using Serilog;
+using Serilog.Core;
 
 namespace Rev_Demo.Controllers
 {
@@ -14,10 +15,12 @@ namespace Rev_Demo.Controllers
 
 
         private readonly IAuctionHouseService _auctionHouseService;
+        private readonly ILogger<AuctionHouseController> _logger;
 
-        public AuctionHouseController(IAuctionHouseService auctionHouseService)
+        public AuctionHouseController(IAuctionHouseService auctionHouseService, ILogger<AuctionHouseController> logger)
         {
             _auctionHouseService = auctionHouseService;
+            _logger = logger;
         }
 
 
@@ -27,12 +30,26 @@ namespace Rev_Demo.Controllers
         [HttpGet("names")]
         public async Task<ActionResult<List<string>>> GetAuctionHouseNames()
         {
-            var result = await _auctionHouseService.GetAuctionHouseNamesAsync();
+            _logger.LogInformation("Fetching all Auction House names.");
 
-            if (result == null || result.Count == 0)
-                return NotFound(new { message = "No Auction Houses found." });
+            try
+            {
+                var result = await _auctionHouseService.GetAuctionHouseNamesAsync();
 
-            return Ok(result);
+                if (result == null || result.Count == 0)
+                {
+                    _logger.LogWarning("No Auction House names were found in the database.");
+                    return NotFound(new { message = "No Auction Houses found." });
+                }
+
+                _logger.LogInformation("Successfully retrieved {Count} Auction House names.", result.Count);
+                return Ok(result);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex.Message, "An error occurred while fetching Auction House names.");
+                return StatusCode(500, new { message = "An error occurred while processing your request." });
+            }
         }
 
 
@@ -45,15 +62,32 @@ namespace Rev_Demo.Controllers
             if (string.IsNullOrWhiteSpace(name))
                 return BadRequest(new { message = "Auction House name is required." });
 
-            var result = await _auctionHouseService.GetLcuRuleTypesByNameAsync(name);
+            var trimmedName = name.Trim();
+            _logger.LogInformation("HTTP GET request received to fetch LCU Rule Types for Auction House '{AuctionHouseName}'.", trimmedName);
 
-            if (result == null || result.Count == 0)
-                return NotFound(new
+            try
+            {
+                var result = await _auctionHouseService.GetLcuRuleTypesByNameAsync(trimmedName);
+
+                if (result == null || result.Count == 0)
                 {
-                    message = $"No Rule Types found for Auction House '{name}'."
-                });
+                    _logger.LogWarning("No LCU Rule Types found for Auction House '{AuctionHouseName}'.", trimmedName);
+                    return NotFound(new
+                    {
+                        message = $"No Rule Types found for Auction House '{trimmedName}'."
+                    });
+                }
 
-            return Ok(result);
+                _logger.LogInformation("Successfully retrieved {Count} LCU Rule Types for Auction House '{AuctionHouseName}'.",
+                    result.Count, trimmedName);
+
+                return Ok(result);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex.Message, "An error occurred while fetching LCU Rule Types for Auction House '{AuctionHouseName}'.", trimmedName);
+                return StatusCode(StatusCodes.Status500InternalServerError, new { message = "An error occurred while processing your request." });
+            }
         }
 
 
@@ -67,29 +101,62 @@ namespace Rev_Demo.Controllers
             string name,
             [FromQuery] string ruleType = "Map")
         {
-            var result = await _auctionHouseService.GetLcuFieldRulesByNameAsync(name, ruleType);
+            if (string.IsNullOrWhiteSpace(name))
+            {
+                _logger.LogWarning("GetLcuConfigurationByName called with an empty or whitespace Auction House name.");
+                return BadRequest(new { message = "Auction House name is required." });
+            }
 
-            if (result is null || result.Count == 0)
-                return NotFound(new { message = $"No '{ruleType}' rules found for Auction House '{name}'." });
+            var trimmedName = name.Trim();
+            var effectiveRuleType = string.IsNullOrWhiteSpace(ruleType) ? "Map" : ruleType.Trim();
 
-            return Ok(result);
+            _logger.LogInformation("HTTP GET request received for LCU configuration of Auction House '{AuctionHouseName}' with RuleType '{RuleType}'.",
+                trimmedName, effectiveRuleType);
+
+
+            try
+            {
+                var result = await _auctionHouseService.GetLcuFieldRulesByNameAsync(trimmedName, effectiveRuleType);
+
+                if (result is null || result.Count == 0)
+                {
+                    _logger.LogWarning("No '{RuleType}' rules found for Auction House '{AuctionHouseName}'.", effectiveRuleType, trimmedName);
+
+                    return NotFound(new { message = $"No '{effectiveRuleType}' rules found for Auction House '{trimmedName}'." });
+                }
+
+                _logger.LogInformation(
+                    "Successfully retrieved {GroupCount} LCU rule group(s) (RuleType: '{RuleType}') for Auction House '{AuctionHouseName}'.",
+                    result.Count, effectiveRuleType, trimmedName);
+
+                return Ok(result);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex.Message,
+                    "Unhandled error occurred while fetching LCU configuration for Auction House '{AuctionHouseName}' with RuleType '{RuleType}'.",
+                    trimmedName, effectiveRuleType);
+
+                return StatusCode(StatusCodes.Status500InternalServerError, new
+                {
+                    message = "An internal error occurred while retrieving LCU configuration."
+                });
+            }
         }
 
 
         /// <summary>
         /// Adds new LCU field rules or updates existing rules based on Source
         /// </summary>
-        /// <param name="name"></param>
-        /// <param name="ruleType"></param>
-        /// <param name="fields"></param>
-        /// <returns></returns>
         [HttpPut("by-name/{name}/lcu-configuration/{ruleType}")]
-        public async Task<IActionResult> AddOrUpdateLcuFieldRules(string name,string ruleType,[FromBody] List<LcuFieldRuleUpdateDto> fields)
+        public async Task<IActionResult> AddOrUpdateLcuFieldRules(string name, string ruleType, [FromBody] List<LcuFieldRuleUpdateDto> fields)
         {
-            if (string.IsNullOrWhiteSpace(name) ||
-                string.IsNullOrWhiteSpace(ruleType) ||
+            if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(ruleType) ||
                 ruleType.Equals("ALL", StringComparison.OrdinalIgnoreCase))
             {
+                _logger.LogWarning(
+                    "AddOrUpdateLcuFieldRules rejected due to invalid Auction House name '{AuctionHouseName}' or RuleType '{RuleType}'.",
+            name, ruleType);
                 return BadRequest(new
                 {
                     message = "Valid Auction House name and RuleType are required."
@@ -98,6 +165,9 @@ namespace Rev_Demo.Controllers
 
             if (fields == null || fields.Count == 0)
             {
+                _logger.LogWarning("AddOrUpdateLcuFieldRules rejected for '{AuctionHouseName}' ({RuleType}): empty fields payload.",
+                    name.Trim(), ruleType.Trim());
+
                 return BadRequest(new
                 {
                     message = "At least one field is required."
@@ -105,9 +175,12 @@ namespace Rev_Demo.Controllers
             }
 
             if (fields.Any(x =>
-                string.IsNullOrWhiteSpace(x.Source) ||
-                string.IsNullOrWhiteSpace(x.Target)))
+                string.IsNullOrWhiteSpace(x.Source) || string.IsNullOrWhiteSpace(x.Target)))
             {
+                _logger.LogWarning(
+                    "AddOrUpdateLcuFieldRules rejected for '{AuctionHouseName}' ({RuleType}): one or more items missing Source or Target.",
+
+            name.Trim(), ruleType.Trim());
                 return BadRequest(new
                 {
                     message = "Source and Target are required."
@@ -121,27 +194,58 @@ namespace Rev_Demo.Controllers
 
             if (duplicateSources)
             {
+                _logger.LogWarning(
+                    "AddOrUpdateLcuFieldRules rejected for '{AuctionHouseName}' ({RuleType}): duplicate Source values found in payload.",
+                    name.Trim(), ruleType.Trim());
+
                 return BadRequest(new
                 {
                     message = "Duplicate Source values are not allowed."
                 });
             }
 
-            var result = await _auctionHouseService
-                .AddOrUpdateLcuFieldRulesAsync(name, ruleType, fields);
+            var trimmedName = name.Trim();
+            var trimmedRuleType = ruleType.Trim();
 
-            if (!result)
+            _logger.LogInformation(
+                "HTTP PUT request received to upsert {FieldCount} LCU field rule(s) for Auction House '{AuctionHouseName}' under RuleType '{RuleType}'.",
+                fields.Count, trimmedName, trimmedRuleType);
+
+            try
             {
-                return NotFound(new
+                var result = await _auctionHouseService.AddOrUpdateLcuFieldRulesAsync(trimmedName, trimmedRuleType, fields);
+
+                if (!result)
                 {
-                    message = $"Auction House '{name}' or RuleType '{ruleType}' was not found."
+                    _logger.LogWarning("Failed to upsert LCU field rules: Auction House '{AuctionHouseName}' or RuleType '{RuleType}' was not found.",
+                        trimmedName, trimmedRuleType);
+
+                    return NotFound(new
+                    {
+                        message = $"Auction House '{trimmedName}' or RuleType '{trimmedRuleType}' was not found."
+                    });
+                }
+
+                _logger.LogInformation(
+                    "Successfully upserted {FieldCount} LCU field rule(s) for Auction House '{AuctionHouseName}' under RuleType '{RuleType}'.",
+                    fields.Count, trimmedName, trimmedRuleType);
+
+                return Ok(new
+                {
+                    message = "LCU Field Rules added or updated successfully."
                 });
             }
-
-            return Ok(new
+            catch (Exception ex)
             {
-                message = "LCU Field Rules added or updated successfully."
-            });
+                _logger.LogError(ex.Message,
+                    "Unhandled error occurred while upserting LCU field rules for Auction House '{AuctionHouseName}' under RuleType '{RuleType}'.",
+                    trimmedName, trimmedRuleType);
+
+                return StatusCode(StatusCodes.Status500InternalServerError, new
+                {
+                    message = "An internal error occurred while saving LCU Field Rules."
+                });
+            }
         }
 
 
@@ -153,37 +257,69 @@ namespace Rev_Demo.Controllers
         /// <param name="source"></param>
         /// <returns></returns>
         [HttpDelete("by-name/{name}/lcu-configuration/{ruleType}/field/{source}")]
-        public async Task<IActionResult> DeleteLcuFieldRule(string name,string ruleType,string source)
+        public async Task<IActionResult> DeleteLcuFieldRule(string name, string ruleType, string source)
         {
             // 1. Validate input.
-            if (string.IsNullOrWhiteSpace(name) ||
-                string.IsNullOrWhiteSpace(ruleType) ||
-                string.IsNullOrWhiteSpace(source) ||
+            if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(ruleType) || string.IsNullOrWhiteSpace(source) ||
                 ruleType.Equals("ALL", StringComparison.OrdinalIgnoreCase))
             {
+                _logger.LogWarning(
+                    "DeleteLcuFieldRule rejected due to invalid parameters (AuctionHouse: '{AuctionHouseName}', RuleType: '{RuleType}', Source: '{Source}').",
+                    name, ruleType, source);
+
                 return BadRequest(new
                 {
                     message = "Valid Auction House name, RuleType and Source are required."
                 });
             }
 
-            // 2. Call service.
-            var result = await _auctionHouseService.DeleteLcuFieldRuleAsync(name, ruleType, source);
+            var trimmedName = name.Trim();
+            var trimmedRuleType = ruleType.Trim();
+            var trimmedSource = source.Trim();
 
-            // 3. Check result.
-            if (!result)
+            _logger.LogInformation(
+                "HTTP DELETE request received to remove LCU field rule '{Source}' from Auction House '{AuctionHouseName}' under RuleType '{RuleType}'.",
+                trimmedSource, trimmedName, trimmedRuleType);
+
+            try
             {
-                return NotFound(new
+                // 2. Call service.
+                var result = await _auctionHouseService.DeleteLcuFieldRuleAsync(trimmedName, trimmedRuleType, trimmedSource);
+
+                // 3. Check result.
+                if (!result)
                 {
-                    message = $"Auction House '{name}', RuleType '{ruleType}', or Source '{source}' was not found."
+                    _logger.LogWarning(
+                        "DeleteLcuFieldRule failed: Auction House '{AuctionHouseName}', RuleType '{RuleType}', or Source '{Source}' was not found.",
+                        trimmedName, trimmedRuleType, trimmedSource);
+
+                    return NotFound(new
+                    {
+                        message = $"Auction House '{trimmedName}', RuleType '{trimmedRuleType}', or Source '{trimmedSource}' was not found."
+                    });
+                }
+
+                // 4. Return success.
+                _logger.LogInformation(
+                    "Successfully deleted LCU field rule '{Source}' from Auction House '{AuctionHouseName}' under RuleType '{RuleType}'.",
+                    trimmedSource, trimmedName, trimmedRuleType);
+
+                return Ok(new
+                {
+                    message = "LCU Field Rule deleted successfully."
                 });
             }
-
-            // 4. Return success.
-            return Ok(new
+            catch (Exception ex)
             {
-                message = "LCU Field Rule deleted successfully."
-            });
+                _logger.LogError(ex.Message,
+                    "Unhandled error occurred while deleting LCU field rule '{Source}' for Auction House '{AuctionHouseName}' under RuleType '{RuleType}'.",
+                    trimmedSource, trimmedName, trimmedRuleType);
+
+                return StatusCode(StatusCodes.Status500InternalServerError, new
+                {
+                    message = "An internal error occurred while deleting the LCU Field Rule."
+                });
+            }
         }
     }
-    }
+}

@@ -625,183 +625,243 @@ public class AuctionHouseRepository : IAuctionHouseRepository
     /// <param name="ruleType"></param>
     /// <param name="fields"></param>
     /// <returns></returns>
-    public async Task<bool> AddOrUpdateFormatArrayMapAsync(
-    string name,
-    string ruleType,
-    List<FormatArrayMapUpdateDto> fields)
+
+    public async Task<bool> AddOrUpdateFormatArrayMapAsync(string name,string ruleType,List<FormatArrayMapUpdateDto> fields)
     {
+        var collectionName = _bsonCollection.CollectionNamespace.CollectionName;
+
+        // 1. Validate input.
+        if (string.IsNullOrWhiteSpace(name) ||
+            string.IsNullOrWhiteSpace(ruleType) ||
+            ruleType.Equals("ALL", StringComparison.OrdinalIgnoreCase) ||
+            !ruleType.Equals("FormatArrayMap", StringComparison.OrdinalIgnoreCase) ||
+            fields == null || fields.Count == 0)
+        {
+            _logger.LogWarning(
+                "Repository validation failed in AddOrUpdateFormatArrayMapAsync for '{AuctionHouseName}' (RuleType: '{RuleType}').",
+                name, ruleType);
+
+            return false;
+        }
+
+        var trimmedName = name.Trim();
+        var trimmedRuleType = ruleType.Trim();
+
         _logger.LogDebug(
-            "Starting AddOrUpdateFormatArrayMapAsync in repository for '{AuctionHouseName}' (RuleType: '{RuleType}').",
-            name, ruleType);
+            "Searching {CollectionName} for Auction House '{AuctionHouseName}' to upsert {FieldCount} FormatArrayMap field(s).",
+            collectionName, trimmedName, fields.Count);
 
         try
         {
-            // Find Auction House.
+            // 2. Find Auction House by name.
             var filter = Builders<BsonDocument>.Filter.Regex(
                 "Name",
-                new BsonRegularExpression($"^{Regex.Escape(name)}$", "i"));
+                new BsonRegularExpression($"^{Regex.Escape(trimmedName)}$", "i"));
 
-            var auctionHouse = await _bsonCollection
-                .Find(filter)
-                .FirstOrDefaultAsync();
+            var auctionHouse = await _bsonCollection.Find(filter).FirstOrDefaultAsync();
 
             if (auctionHouse == null)
             {
                 _logger.LogWarning(
-                    "Auction House '{AuctionHouseName}' was not found.",
-                    name);
+                    "Auction House '{AuctionHouseName}' not found in {CollectionName}.",
+                    trimmedName, collectionName);
 
                 return false;
             }
 
-            // Get LCUConfiguration.
-            if (!auctionHouse.Contains("LCUConfiguration") ||
-                !auctionHouse["LCUConfiguration"].IsBsonDocument)
-            {
-                throw new InvalidOperationException(
-                    "LCUConfiguration was not found.");
-            }
-
-            var lcuConfiguration = auctionHouse["LCUConfiguration"].AsBsonDocument;
-
-            // Get FieldRules.
-            if (!lcuConfiguration.Contains("FieldRules") ||
-                !lcuConfiguration["FieldRules"].IsBsonArray)
-            {
-                throw new InvalidOperationException(
-                    "FieldRules was not found.");
-            }
-
-            var fieldRules = lcuConfiguration["FieldRules"].AsBsonArray;
-
-            // Find the requested RuleType.
-            var ruleGroup = fieldRules
-                .OfType<BsonDocument>()
-                .FirstOrDefault(x =>
-                    x.GetValue("Type", "").AsString.Equals(
-                        ruleType,
-                        StringComparison.OrdinalIgnoreCase));
-
-            if (ruleGroup == null)
+            // 3. Find LCUConfiguration.FieldRules.
+            if (!auctionHouse.TryGetValue("LCUConfiguration", out var configValue) ||
+                !configValue.IsBsonDocument)
             {
                 _logger.LogWarning(
-                    "RuleType '{RuleType}' was not found for Auction House '{AuctionHouseName}'.",
-                    ruleType, name);
+                    "Auction House '{AuctionHouseName}' is missing a valid LCUConfiguration document.",
+                    trimmedName);
 
                 return false;
             }
 
-            // Get or create Fields array.
-            if (!ruleGroup.Contains("Fields") ||
-                !ruleGroup["Fields"].IsBsonArray)
+            var configuration = configValue.AsBsonDocument;
+
+            if (!configuration.TryGetValue("FieldRules", out var rulesValue) ||
+                !rulesValue.IsBsonArray)
             {
-                ruleGroup["Fields"] = new BsonArray();
+                _logger.LogWarning(
+                    "Auction House '{AuctionHouseName}' is missing a valid FieldRules array.",
+                    trimmedName);
+
+                return false;
             }
 
-            var existingFields = ruleGroup["Fields"].AsBsonArray;
+            var fieldRules = rulesValue.AsBsonArray;
 
-            int addedCount = 0;
-            int updatedCount = 0;
+            // 4. Find the requested RuleType.
+            var rule = fieldRules
+                .Where(x => x.IsBsonDocument)
+                .Select(x => x.AsBsonDocument)
+                .FirstOrDefault(x =>
+                    x.TryGetValue("Type", out var typeValue) &&
+                    typeValue.IsString &&
+                    typeValue.AsString.Equals(
+                        trimmedRuleType,
+                        StringComparison.OrdinalIgnoreCase));
 
-            foreach (var field in fields)
+            if (rule == null)
             {
-                // Find parent field by Source.
+                _logger.LogWarning(
+                    "RuleType '{RuleType}' was not found under LCUConfiguration.FieldRules for '{AuctionHouseName}'.",
+                    trimmedRuleType, trimmedName);
+
+                return false;
+            }
+
+            // 5. Get existing Fields array.
+            if (!rule.TryGetValue("Fields", out var existingFieldsValue) ||
+                !existingFieldsValue.IsBsonArray)
+            {
+                rule["Fields"] = new BsonArray();
+            }
+
+            var existingFields = rule["Fields"].AsBsonArray;
+
+            int updatedCount = 0;
+            int insertedCount = 0;
+
+            // 6. Add or update parent fields using Source as identifier.
+            foreach (var item in fields)
+            {
+                if (string.IsNullOrWhiteSpace(item.Source) ||
+                    string.IsNullOrWhiteSpace(item.Target))
+                {
+                    _logger.LogWarning(
+                        "Encountered parent field with empty Source or Target while updating '{AuctionHouseName}' ({RuleType}).",
+                        trimmedName, trimmedRuleType);
+
+                    return false;
+                }
+
+                var trimmedSource = item.Source.Trim();
+                var trimmedTarget = item.Target.Trim();
+
+                // Find existing parent field by Source.
                 var existingField = existingFields
-                    .OfType<BsonDocument>()
+                    .Where(x => x.IsBsonDocument)
+                    .Select(x => x.AsBsonDocument)
                     .FirstOrDefault(x =>
-                        x.GetValue("Source", "").AsString.Equals(
-                            field.Source,
+                        x.TryGetValue("Source", out var sourceValue) &&
+                        sourceValue.IsString &&
+                        sourceValue.AsString.Equals(
+                            trimmedSource,
                             StringComparison.OrdinalIgnoreCase));
 
-                if (existingField == null)
-                {
-                    // Create a new parent field.
-                    existingField = new BsonDocument
-                {
-                    { "Source", field.Source },
-                    { "Target", field.Target }
-                };
+                BsonDocument parentField;
 
-                    // Add Mapping only when actual child mappings exist.
-                    existingFields.Add(existingField);
-
-                    addedCount++;
+                if (existingField != null)
+                {
+                    parentField = existingField;
+                    parentField["Target"] = trimmedTarget;
+                    updatedCount++;
                 }
                 else
                 {
-                    // Update existing parent field.
-                    existingField["Target"] = field.Target;
+                    parentField = new BsonDocument
+                {
+                    { "Source", trimmedSource },
+                    { "Target", trimmedTarget }
+                };
 
-                    updatedCount++;
+                    existingFields.Add(parentField);
+                    insertedCount++;
                 }
 
-                // If Mapping is null or empty, do not create empty child objects.
-                if (field.Mapping == null || !field.Mapping.Any())
+                // 7. Process child Mapping only when actual mappings exist.
+                var validMappings = (item.Mapping ?? new List<FormatArrayChildMappingDto>())
+                    .Where(m =>
+                        m != null &&
+                        (!string.IsNullOrWhiteSpace(m.Source) ||
+                         !string.IsNullOrWhiteSpace(m.Default) ||
+                         !string.IsNullOrWhiteSpace(m.Target)))
+                    .ToList();
+
+                if (validMappings.Count == 0)
                 {
                     continue;
                 }
 
-                // Get or create the Mapping array.
-                if (!existingField.Contains("Mapping") ||
-                    !existingField["Mapping"].IsBsonArray)
+                if (!parentField.TryGetValue("Mapping", out var mappingValue) ||
+                    !mappingValue.IsBsonArray)
                 {
-                    existingField["Mapping"] = new BsonArray();
+                    parentField["Mapping"] = new BsonArray();
                 }
 
-                var existingMappings = existingField["Mapping"].AsBsonArray;
+                var existingMappings = parentField["Mapping"].AsBsonArray;
 
-                foreach (var mapping in field.Mapping)
+                foreach (var mapping in validMappings)
                 {
                     var childSource = mapping.Source?.Trim();
-                    var childDefault = mapping.Default?.Trim();
                     var childTarget = mapping.Target?.Trim();
+                    var childDefault = mapping.Default?.Trim();
 
-                    // Ignore completely empty child mapping objects.
-                    if (string.IsNullOrWhiteSpace(childSource) &&
-                        string.IsNullOrWhiteSpace(childDefault) &&
-                        string.IsNullOrWhiteSpace(childTarget))
+                    if (string.IsNullOrWhiteSpace(childTarget))
                     {
-                        continue;
+                        _logger.LogWarning(
+                            "Child mapping Target is missing for parent Source '{Source}'.",
+                            trimmedSource);
+
+                        return false;
                     }
 
-                    // Source and Target are used to identify a source-based mapping.
-                    // Default and Target are used to identify a default-based mapping.
-                    BsonDocument? existingMapping;
-
+                    // Source and Default are mutually exclusive.
                     if (!string.IsNullOrWhiteSpace(childSource))
                     {
-                        existingMapping = existingMappings
-                            .OfType<BsonDocument>()
-                            .FirstOrDefault(x =>
-                                x.GetValue("Source", "").AsString.Equals(
-                                    childSource,
-                                    StringComparison.OrdinalIgnoreCase));
+                        childDefault = null;
                     }
-                    else
+                    else if (string.IsNullOrWhiteSpace(childDefault))
                     {
-                        existingMapping = existingMappings
-                            .OfType<BsonDocument>()
-                            .FirstOrDefault(x =>
-                                x.GetValue("Default", "").AsString.Equals(
-                                    childDefault ?? "",
-                                    StringComparison.OrdinalIgnoreCase) &&
-                                x.GetValue("Target", "").AsString.Equals(
-                                    childTarget ?? "",
-                                    StringComparison.OrdinalIgnoreCase));
+                        _logger.LogWarning(
+                            "Either Source or Default is required for child mapping under parent Source '{Source}'.",
+                            trimmedSource);
+
+                        return false;
                     }
 
-                    // Build Transform as an array of From/To documents.
-                    var transformArray = new BsonArray();
+                    // Find child mapping:
+                    // Source when provided; otherwise Default + Target.
+                    var existingMapping = existingMappings
+                        .Where(x => x.IsBsonDocument)
+                        .Select(x => x.AsBsonDocument)
+                        .FirstOrDefault(x =>
+                        {
+                            if (!string.IsNullOrWhiteSpace(childSource))
+                            {
+                                return x.TryGetValue("Source", out var sourceValue) &&
+                                       sourceValue.IsString &&
+                                       sourceValue.AsString.Equals(
+                                           childSource,
+                                           StringComparison.OrdinalIgnoreCase);
+                            }
+
+                            return x.TryGetValue("Default", out var defaultValue) &&
+                                   defaultValue.IsString &&
+                                   defaultValue.AsString.Equals(
+                                       childDefault,
+                                       StringComparison.OrdinalIgnoreCase) &&
+                                   x.TryGetValue("Target", out var targetValue) &&
+                                   targetValue.IsString &&
+                                   targetValue.AsString.Equals(
+                                       childTarget,
+                                       StringComparison.OrdinalIgnoreCase);
+                        });
+
+                    // Convert TransformDto into flat BSON array:
+                    // ["From", "To"].
+                    BsonArray transformArray = new BsonArray();
 
                     if (mapping.Transform != null)
                     {
                         foreach (var transform in mapping.Transform)
                         {
-                            transformArray.Add(new BsonDocument
-                        {
-                            { "From", transform.From },
-                            { "To", transform.To }
-                        });
+                            transformArray.Add(transform.From ?? string.Empty);
+                            transformArray.Add(transform.To ?? string.Empty);
                         }
                     }
 
@@ -812,26 +872,16 @@ public class AuctionHouseRepository : IAuctionHouseRepository
                         {
                             existingMapping["Source"] = childSource;
 
-                            // Source is provided, so remove Default.
                             existingMapping.Remove("Default");
                         }
                         else
                         {
-                            // Default is used instead of Source.
                             existingMapping.Remove("Source");
                             existingMapping["Default"] = childDefault;
                         }
 
                         existingMapping["Target"] = childTarget;
-
-                        if (transformArray.Count > 0)
-                        {
-                            existingMapping["Transform"] = transformArray;
-                        }
-                        else
-                        {
-                            existingMapping.Remove("Transform");
-                        }
+                        existingMapping["Transform"] = transformArray;
                     }
                     else
                     {
@@ -848,42 +898,51 @@ public class AuctionHouseRepository : IAuctionHouseRepository
                         }
 
                         newMapping.Add("Target", childTarget);
-
-                        if (transformArray.Count > 0)
-                        {
-                            newMapping.Add("Transform", transformArray);
-                        }
+                        newMapping.Add("Transform", transformArray);
 
                         existingMappings.Add(newMapping);
                     }
                 }
             }
 
-            // Save the updated Auction House document.
+            // 8. Save modified Auction House document.
             var idFilter = Builders<BsonDocument>.Filter.Eq(
-                "_id",
-                auctionHouse["_id"]);
+                "_id", auctionHouse["_id"]);
 
             var result = await _bsonCollection.ReplaceOneAsync(
-                idFilter,
-                auctionHouse);
+                idFilter, auctionHouse);
 
-            _logger.LogDebug(
-                "Repository completed AddOrUpdateFormatArrayMapAsync for '{AuctionHouseName}'. Added: {AddedCount}, Updated: {UpdatedCount}.",
-                name, addedCount, updatedCount);
+            _logger.LogInformation(
+                "Updated Auction House '{AuctionHouseName}' in {CollectionName} (RuleType: '{RuleType}'): {InsertedCount} inserted, {UpdatedCount} updated, MatchedCount: {MatchedCount}.",
+                trimmedName,
+                collectionName,
+                trimmedRuleType,
+                insertedCount,
+                updatedCount,
+                result.MatchedCount);
 
-            return result.ModifiedCount > 0;
+            return result.MatchedCount > 0;
+        }
+        catch (MongoException mongoEx)
+        {
+            _logger.LogError(
+                mongoEx,
+                "MongoDB error while upserting FormatArrayMap rules for '{AuctionHouseName}' (RuleType: '{RuleType}') in {CollectionName}.",
+                trimmedName, trimmedRuleType, collectionName);
+
+            throw;
         }
         catch (Exception ex)
         {
             _logger.LogError(
                 ex,
-                "Error occurred in AuctionHouseRepository.AddOrUpdateFormatArrayMapAsync for '{AuctionHouseName}' (RuleType: '{RuleType}').",
-                name, ruleType);
+                "Unexpected error in repository while upserting FormatArrayMap rules for '{AuctionHouseName}' (RuleType: '{RuleType}') in {CollectionName}.",
+                trimmedName, trimmedRuleType, collectionName);
 
             throw;
         }
     }
+
 
 
 }

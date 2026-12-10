@@ -78,40 +78,44 @@ public class FieldMappingRule
     [BsonElement("Target")]
     public string? Target { get; set; }
 
-    // Type conversion pipeline (e.g., ["string", "datetime"] or ["decimal", "decimal"])
     [BsonElement("Transform")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<string>? Transform { get; set; }
 
-    // Default fallback value when Source is empty or unmatched
     [BsonElement("Default")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Default { get; set; }
 
-    // Conditional branching rules (ConditionalMap)
     [BsonElement("Cases")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<ConditionalCase>? Cases { get; set; }
 
-    // Cross-collection MongoDB lookup definition (RelationalMap)
     [BsonElement("Lookup")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public RelationalLookup? Lookup { get; set; }
 
     [BsonElement("Select")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Select { get; set; }
 
-    // Nested child field mappings for array objects (FormatArrayMap)
     [BsonElement("Mapping")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<FieldMappingRule>? Mapping { get; set; }
 
-    // Reject/error mapping properties (ReasonMap in ResponseRules)
     [BsonElement("CodeTarget")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? CodeTarget { get; set; }
 
     [BsonElement("DescriptionTarget")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? DescriptionTarget { get; set; }
 
     [BsonElement("Mappings")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Dictionary<string, ReasonDetail>? Mappings { get; set; }
 
     [BsonElement("DefaultReason")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ReasonDetail? DefaultReason { get; set; }
 }
 

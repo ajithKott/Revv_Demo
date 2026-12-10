@@ -149,9 +149,34 @@ public class AuctionHouseService : IAuctionHouseService
     }
 
 
-    
+    public async Task<bool> AddOrUpdateFormatArrayMapAsync(string name,string ruleType,List<FormatArrayMapUpdateDto> fields)
+    {
+        _logger.LogDebug("Starting AddOrUpdateFormatArrayMapAsync in service layer for '{AuctionHouseName}' (RuleType: '{RuleType}', FieldCount: {FieldCount}).",
+                         name, ruleType, fields?.Count ?? 0);
 
-   
+        try
+        {
+            var result = await _auctionHouseRepository.AddOrUpdateFormatArrayMapAsync(name, ruleType, fields);
+
+            _logger.LogDebug(
+                "Service layer completed AddOrUpdateFormatArrayMapAsync for '{AuctionHouseName}' (RuleType: '{RuleType}') with result: {Success}.",
+                name, ruleType, result);
+
+            return result;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(
+                ex,
+                "Error occurred in AuctionHouseService.AddOrUpdateFormatArrayMapAsync for '{AuctionHouseName}' (RuleType: '{RuleType}').",
+                name, ruleType);
+
+            throw;
+        }
+    }
+
+
+
 }
 
 

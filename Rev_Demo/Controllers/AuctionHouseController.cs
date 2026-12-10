@@ -319,5 +319,151 @@ namespace Rev_Demo.Controllers
                 });
             }
         }
+
+
+
+        /// <summary>
+        /// Adds or updates FormatArrayMap field rules for an Auction House.
+        /// Parent fields are matched by Source.
+        /// Child mappings are matched by Source, or by Default and Target
+        /// when Source is not provided.
+        /// </summary>
+        [HttpPut("by-name/{name}/lcu-configuration/{ruleType}/format-array-map")]
+        public async Task<IActionResult> AddOrUpdateFormatArrayMap(string name,string ruleType,[FromBody] List<FormatArrayMapUpdateDto> fields)
+        {
+            _logger.LogDebug(
+                "Starting AddOrUpdateFormatArrayMap for Auction House '{AuctionHouseName}' (RuleType: '{RuleType}').",
+                name, ruleType);
+
+            try
+            {
+                if (string.IsNullOrWhiteSpace(name))
+                {
+                    return BadRequest("Auction House name is required.");
+                }
+
+                if (string.IsNullOrWhiteSpace(ruleType))
+                {
+                    return BadRequest("RuleType is required.");
+                }
+
+                if (ruleType.Equals("ALL", StringComparison.OrdinalIgnoreCase))
+                {
+                    return BadRequest("ALL is not allowed for FormatArrayMap updates.");
+                }
+
+                if (!ruleType.Equals(
+                        "FormatArrayMap",
+                        StringComparison.OrdinalIgnoreCase))
+                {
+                    return BadRequest("RuleType must be FormatArrayMap.");
+                }
+
+                if (fields == null || fields.Count == 0)
+                {
+                    return BadRequest("At least one parent field is required.");
+                }
+
+                // Validate parent fields.
+                foreach (var field in fields)
+                {
+                    if (string.IsNullOrWhiteSpace(field.Source))
+                    {
+                        return BadRequest("Parent Source is required.");
+                    }
+
+                    if (string.IsNullOrWhiteSpace(field.Target))
+                    {
+                        return BadRequest("Parent Target is required.");
+                    }
+
+                    // Ignore empty child mapping rows.
+                    field.Mapping = field.Mapping?
+                        .Where(m =>
+                            !string.IsNullOrWhiteSpace(m.Source) ||
+                            !string.IsNullOrWhiteSpace(m.Default) ||
+                            !string.IsNullOrWhiteSpace(m.Target))
+                        .ToList();
+
+                    if (field.Mapping == null)
+                    {
+                        continue;
+                    }
+
+                    foreach (var mapping in field.Mapping)
+                    {
+                        if (string.IsNullOrWhiteSpace(mapping.Target))
+                        {
+                            return BadRequest(
+                                "Child mapping Target is required.");
+                        }
+
+                        if (string.IsNullOrWhiteSpace(mapping.Source) &&
+                            string.IsNullOrWhiteSpace(mapping.Default))
+                        {
+                            return BadRequest(
+                                "Either Source or Default is required for each child mapping.");
+                        }
+
+                        // Source and Default cannot both be provided.
+                        if (!string.IsNullOrWhiteSpace(mapping.Source) &&
+                            !string.IsNullOrWhiteSpace(mapping.Default))
+                        {
+                            return BadRequest(
+                                "Provide either Source or Default, not both.");
+                        }
+                    }
+                }
+
+                // Check duplicate parent Sources.
+                var duplicateParentSource = fields
+                    .GroupBy(x => x.Source.Trim(),
+                        StringComparer.OrdinalIgnoreCase)
+                    .Any(g => g.Count() > 1);
+
+                if (duplicateParentSource)
+                {
+                    return BadRequest(
+                        "Duplicate parent Source values are not allowed.");
+                }
+
+                var result = await _auctionHouseService
+                    .AddOrUpdateFormatArrayMapAsync(name, ruleType, fields);
+
+                if (!result)
+                {
+                    return NotFound(
+                        $"Unable to update FormatArrayMap for Auction House '{name}'.");
+                }
+
+                _logger.LogDebug(
+                    "Successfully completed AddOrUpdateFormatArrayMap for '{AuctionHouseName}'.",
+                    name);
+
+                return Ok(
+                    "FormatArrayMap field rules added or updated successfully.");
+            }
+            catch (ArgumentException ex)
+            {
+                _logger.LogWarning(
+                    ex,
+                    "Validation error in AddOrUpdateFormatArrayMap for '{AuctionHouseName}'.",
+                    name);
+
+                return BadRequest(ex.Message);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(
+                    ex,
+                    "Error occurred in AddOrUpdateFormatArrayMap for '{AuctionHouseName}'.",
+                    name);
+
+                return StatusCode(
+                    StatusCodes.Status500InternalServerError,
+                    "An error occurred while updating FormatArrayMap field rules.");
+            }
+        }
+
     }
 }

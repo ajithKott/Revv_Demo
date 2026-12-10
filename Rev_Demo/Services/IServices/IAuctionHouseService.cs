@@ -15,5 +15,8 @@ namespace Rev_Demo.Services.IServices
         Task<List<string>> GetAuctionHouseNamesAsync();
 
         Task<List<string>> GetLcuRuleTypesByNameAsync(string name);
+
+        Task<bool> AddOrUpdateFormatArrayMapAsync(string name,string ruleType,List<FormatArrayMapUpdateDto> fields);
+
     }
 }

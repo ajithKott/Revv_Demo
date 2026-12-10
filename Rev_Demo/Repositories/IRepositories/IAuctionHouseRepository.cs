@@ -18,4 +18,7 @@ public interface IAuctionHouseRepository
 
     Task<List<string>> GetLcuRuleTypesByNameAsync(string name);
 
+    Task<bool> AddOrUpdateFormatArrayMapAsync(string name,string ruleType,List<FormatArrayMapUpdateDto> fields);
+
+
 }

@@ -2,8 +2,6 @@
 using Rev_Demo.DTOs;
 using Rev_Demo.Request;
 using Rev_Demo.Services.IServices;
-using Serilog;
-using Serilog.Core;
 
 namespace Rev_Demo.Controllers
 {

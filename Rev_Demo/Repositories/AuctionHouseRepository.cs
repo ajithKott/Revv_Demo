@@ -184,57 +184,75 @@ public class AuctionHouseRepository : IAuctionHouseRepository
 
             // 4. Project Type once at the group level and transform string[] into [{ From, To }]
             pipeline.Add(BsonDocument.Parse("""
-        {
-          "$project": {
-            "_id": 0,
-            "Type": "$LCUConfiguration.FieldRules.Type",
-            "Handler": "$LCUConfiguration.FieldRules.Handler",
-            "Fields": {
-              "$map": {
-                "input": { "$ifNull": [ "$LCUConfiguration.FieldRules.Fields", [] ] },
-                "as": "f",
-                "in": {
-                  "Source": "$$f.Source",
-                  "Target": "$$f.Target",
-                  "Default": "$$f.Default",
-                  "Transform": {
-                    "$let": {
-                      "vars": {
-                        "transform": "$$f.Transform",
-                        "first": { "$arrayElemAt": [ { "$ifNull": [ "$$f.Transform", [] ] }, 0 ] }
-                      },
-                      "in": {
-                        "$cond": [
-                          { "$isArray": "$$transform" },
-                          {
+            {
+              "$project": {
+                "_id": 0,
+                "Type": "$LCUConfiguration.FieldRules.Type",
+                "Handler": "$LCUConfiguration.FieldRules.Handler",
+                "Fields": {
+                  "$map": {
+                    "input": { "$ifNull": [ "$LCUConfiguration.FieldRules.Fields", [] ] },
+                    "as": "f",
+                    "in": {
+                      "Source": "$$f.Source",
+                      "Target": "$$f.Target",
+                      "Default": "$$f.Default",
+
+                      "Mapping": "$$f.Mapping",
+
+                      "Transform": {
+                        "$let": {
+                          "vars": {
+                            "transform": "$$f.Transform",
+                            "first": {
+                              "$arrayElemAt": [
+                                { "$ifNull": [ "$$f.Transform", [] ] },
+                                0
+                              ]
+                            }
+                          },
+                          "in": {
                             "$cond": [
-                              { "$eq": [ { "$type": "$$first" }, "object" ] },
-                              "$$transform",
+                              { "$isArray": "$$transform" },
                               {
                                 "$cond": [
-                                  { "$gt": [ { "$size": "$$transform" }, 0 ] },
-                                  [
-                                    {
-                                      "From": { "$ifNull": [ { "$arrayElemAt": [ "$$transform", 0 ] }, "" ] },
-                                      "To": { "$ifNull": [ { "$arrayElemAt": [ "$$transform", 1 ] }, "" ] }
-                                    }
-                                  ],
-                                  []
+                                  { "$eq": [ { "$type": "$$first" }, "object" ] },
+                                  "$$transform",
+                                  {
+                                    "$cond": [
+                                      { "$gt": [ { "$size": "$$transform" }, 0 ] },
+                                      [
+                                        {
+                                          "From": {
+                                            "$ifNull": [
+                                              { "$arrayElemAt": [ "$$transform", 0 ] },
+                                              ""
+                                            ]
+                                          },
+                                          "To": {
+                                            "$ifNull": [
+                                              { "$arrayElemAt": [ "$$transform", 1 ] },
+                                              ""
+                                            ]
+                                          }
+                                        }
+                                      ],
+                                      []
+                                    ]
+                                  }
                                 ]
-                              }
+                              },
+                              null
                             ]
-                          },
-                          null
-                        ]
+                          }
+                        }
                       }
                     }
                   }
                 }
               }
             }
-          }
-        }
-        """));
+            """));
 
             var result = await _bsonCollection
                 .Aggregate<LcuRuleGroupResponseDto>(pipeline)
@@ -301,7 +319,7 @@ public class AuctionHouseRepository : IAuctionHouseRepository
         try
         {
             // 2. Find Auction House by name.
-            var filter = Builders<BsonDocument>.Filter.Regex("Name", new BsonRegularExpression($"^{Regex.Escape(name)}$","i"));
+            var filter = Builders<BsonDocument>.Filter.Regex("Name", new BsonRegularExpression($"^{Regex.Escape(name)}$", "i"));
 
             var auctionHouse = await _bsonCollection.Find(filter).FirstOrDefaultAsync();
 

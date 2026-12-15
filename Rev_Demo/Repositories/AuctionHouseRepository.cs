@@ -945,4 +945,84 @@ public class AuctionHouseRepository : IAuctionHouseRepository
 
 
 
+    /// <summary>
+    /// Deletes an entire parent field from FormatArrayMap,
+    /// including its complete Mapping array.
+    /// </summary>
+    public async Task<bool> DeleteFormatArrayMapParentAsync(string name, string ruleType,string parentSource)
+    {
+        var filter = Builders<BsonDocument>.Filter.Eq("Name", name) &
+                     Builders<BsonDocument>.Filter.Eq(
+                         "LCUConfiguration.FieldRules.Type", ruleType);
+
+        var update = new BsonDocument(
+            "$pull",
+            new BsonDocument(
+                "LCUConfiguration.FieldRules.$[rule].Fields",
+                new BsonDocument("Source", parentSource)));
+
+        var options = new UpdateOptions
+        {
+            ArrayFilters = new List<ArrayFilterDefinition>
+        {
+            new BsonDocumentArrayFilterDefinition<BsonDocument>(
+                new BsonDocument("rule.Type", ruleType))
+        }
+        };
+
+        var result = await _bsonCollection.UpdateOneAsync(filter,update,options);
+
+        return result.ModifiedCount > 0;
+    }
+
+
+    /// <summary>
+    /// Deletes a specific child mapping from the parent's Mapping array.
+    /// Other child mappings and the parent field remain unchanged.
+    /// </summary>
+    public async Task<bool> DeleteFormatArrayMapChildAsync(string name,string ruleType,string parentSource,string? mappingSource,string? mappingDefault,string? mappingTarget)
+    {
+        var filter = Builders<BsonDocument>.Filter.Eq("Name", name) &
+                     Builders<BsonDocument>.Filter.Eq("LCUConfiguration.FieldRules.Type", ruleType);
+
+        // Identify the child mapping.
+        BsonDocument childFilter;
+
+        if (!string.IsNullOrWhiteSpace(mappingSource))
+        {
+            childFilter = new BsonDocument("Source", mappingSource);
+        }
+        else
+        {
+            childFilter = new BsonDocument
+        {
+            { "Default", mappingDefault },
+            { "Target", mappingTarget }
+        };
+        }
+
+        var update = new BsonDocument(
+            "$pull",
+            new BsonDocument("LCUConfiguration.FieldRules.$[rule].Fields.$[parent].Mapping",childFilter));
+
+        var options = new UpdateOptions
+        {
+            ArrayFilters = new List<ArrayFilterDefinition>
+        {
+            new BsonDocumentArrayFilterDefinition<BsonDocument>(
+                new BsonDocument("rule.Type", ruleType)),
+
+            new BsonDocumentArrayFilterDefinition<BsonDocument>(
+                new BsonDocument("parent.Source", parentSource))
+        }
+        };
+
+        var result = await _bsonCollection.UpdateOneAsync(filter,update,options);
+
+        return result.ModifiedCount > 0;
+    }
+
+
+
+
 }

@@ -177,6 +177,59 @@ public class AuctionHouseService : IAuctionHouseService
 
 
 
+    public async Task<bool> DeleteFormatArrayMapParentAsync(string name,string ruleType,string parentSource)
+    {
+        _logger.LogDebug("Starting DeleteFormatArrayMapParentAsync in service layer for '{AuctionHouseName}' (RuleType: '{RuleType}', ParentSource: '{ParentSource}').",
+            name, ruleType, parentSource);
+
+        try
+        {
+            var result = await _auctionHouseRepository.DeleteFormatArrayMapParentAsync(name, ruleType, parentSource);
+
+            _logger.LogDebug("Service layer completed DeleteFormatArrayMapParentAsync for '{AuctionHouseName}' (ParentSource: '{ParentSource}') with result: {Success}.",
+                name, parentSource, result);
+
+            return result;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(
+                ex,
+                "Error occurred in AuctionHouseService.DeleteFormatArrayMapParentAsync for '{AuctionHouseName}' (RuleType: '{RuleType}', ParentSource: '{ParentSource}').",
+                name, ruleType, parentSource);
+
+            throw;
+        }
+    }
+
+
+    public async Task<bool> DeleteFormatArrayMapChildAsync(string name,string ruleType,string parentSource,string? mappingSource,string? mappingDefault,string? mappingTarget)
+    {
+        _logger.LogDebug("Starting DeleteFormatArrayMapChildAsync in service layer for '{AuctionHouseName}' (RuleType: '{RuleType}', ParentSource: '{ParentSource}').",
+            name, ruleType, parentSource);
+
+        try
+        {
+            var result = await _auctionHouseRepository.DeleteFormatArrayMapChildAsync( name,ruleType,parentSource,mappingSource,mappingDefault,mappingTarget);
+
+            _logger.LogDebug(
+                "Service layer completed DeleteFormatArrayMapChildAsync for '{AuctionHouseName}' (ParentSource: '{ParentSource}') with result: {Success}.",
+                name, parentSource, result);
+
+            return result;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(
+                ex,
+                "Error occurred in AuctionHouseService.DeleteFormatArrayMapChildAsync for '{AuctionHouseName}' (RuleType: '{RuleType}', ParentSource: '{ParentSource}').",
+                name, ruleType, parentSource);
+
+            throw;
+        }
+    }
+
+
 }
 
 

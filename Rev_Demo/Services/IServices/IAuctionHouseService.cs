@@ -18,5 +18,10 @@ namespace Rev_Demo.Services.IServices
 
         Task<bool> AddOrUpdateFormatArrayMapAsync(string name,string ruleType,List<FormatArrayMapUpdateDto> fields);
 
+        Task<bool> DeleteFormatArrayMapParentAsync(string name,string ruleType,string parentSource);
+
+        Task<bool> DeleteFormatArrayMapChildAsync(string name, string ruleType,string parentSource,string? mappingSource,string? mappingDefault,string? mappingTarget);
+
+
     }
 }

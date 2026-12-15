@@ -392,7 +392,7 @@ namespace Rev_Demo.Controllers
 
                     foreach (var mapping in field.Mapping)
                     {
-                        if (string.IsNullOrWhiteSpace(mapping.Target))
+                        if (string.IsNullOrWhiteSpace(mapping.Target))      
                         {
                             return BadRequest(
                                 "Child mapping Target is required.");
@@ -464,6 +464,90 @@ namespace Rev_Demo.Controllers
                     "An error occurred while updating FormatArrayMap field rules.");
             }
         }
+
+
+
+        /// <summary>
+        /// Deletes an entire parent field from FormatArrayMap,
+        /// including all its child mappings.
+        /// </summary>
+        [HttpDelete("by-name/{name}/lcu-configuration/{ruleType}/format-array-map/parent/{parentSource}")]
+        public async Task<IActionResult> DeleteFormatArrayMapParent(string name,string ruleType,string parentSource)
+        {
+            if (string.IsNullOrWhiteSpace(name))
+                return BadRequest("Auction House name is required.");
+
+            if (string.IsNullOrWhiteSpace(ruleType) ||!ruleType.Equals("FormatArrayMap", StringComparison.OrdinalIgnoreCase))
+                return BadRequest("RuleType must be FormatArrayMap.");
+
+            if (string.IsNullOrWhiteSpace(parentSource))
+                return BadRequest("Parent Source is required.");
+
+            try
+            {
+                var result = await _auctionHouseService.DeleteFormatArrayMapParentAsync(name, ruleType, parentSource);
+
+                if (!result) return NotFound("Parent field not found.");
+
+                return Ok("FormatArrayMap parent field and its mappings deleted successfully.");
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex,"Error deleting FormatArrayMap parent field for '{AuctionHouseName}'.", name);
+
+                return StatusCode(500, "An error occurred while deleting the FormatArrayMap parent field.");
+            }
+        }
+
+
+        /// <summary>
+        /// Deletes a specific child mapping from a FormatArrayMap parent field.
+        /// </summary>
+        [HttpDelete("by-name/{name}/lcu-configuration/{ruleType}/format-array-map/parent/{parentSource}/mapping")]
+        public async Task<IActionResult> DeleteFormatArrayMapChild(string name,string ruleType,string parentSource,
+                                                                  [FromQuery] string? mappingSource,
+                                                                  [FromQuery] string? mappingDefault,
+                                                                  [FromQuery] string? mappingTarget)
+        {
+            if (string.IsNullOrWhiteSpace(name))
+                return BadRequest("Auction House name is required.");
+
+            if (!string.Equals(ruleType, "FormatArrayMap",StringComparison.OrdinalIgnoreCase))
+                return BadRequest("RuleType must be FormatArrayMap.");
+
+            if (string.IsNullOrWhiteSpace(parentSource))
+                return BadRequest("Parent Source is required.");
+
+            // Identify child mapping using Source OR Default + Target.
+            bool hasSource = !string.IsNullOrWhiteSpace(mappingSource);
+            bool hasDefault = !string.IsNullOrWhiteSpace(mappingDefault);
+            bool hasTarget = !string.IsNullOrWhiteSpace(mappingTarget);
+
+            if (hasSource && (hasDefault || hasTarget))
+                return BadRequest("Provide either Mapping Source or Default with Target, not both.");
+
+            if (!hasSource && (!hasDefault || !hasTarget))
+                return BadRequest("Provide Mapping Source or both Mapping Default and Target.");
+
+            try
+            {
+                var result = await _auctionHouseService.DeleteFormatArrayMapChildAsync(name,ruleType,parentSource,mappingSource,mappingDefault,mappingTarget);
+
+                if (!result)
+                    return NotFound("Child mapping not found.");
+
+                return Ok("FormatArrayMap child mapping deleted successfully.");
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex,
+                    "Error deleting FormatArrayMap child mapping for '{AuctionHouseName}'.", name);
+
+                return StatusCode(500,
+                    "An error occurred while deleting the FormatArrayMap child mapping.");
+            }
+        }
+
 
     }
 }
